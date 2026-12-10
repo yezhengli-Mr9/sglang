@@ -1,0 +1,43 @@
+name: Benchmark startup lifecycle validation
+
+on:
+  push:
+    branches:
+      - ci/benchmark-startup-lifecycle-20261209
+
+permissions:
+  contents: read
+
+jobs:
+  cpu-validation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 3
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: python -m pip install msgspec requests psutil
+      - name: Require regression failures on the pinned baseline
+        shell: bash
+        run: |
+          if python tools/validation_startup.py . --baseline > baseline.log 2>&1; then
+            cat baseline.log
+            exit 1
+          fi
+          cat baseline.log
+          grep -q 'FAILED (failures=4)' baseline.log
+      - name: Run patched regression cases
+        run: python tools/validation_startup.py .
+      - name: Measure owned process cleanup and slow HTTP readiness
+        run: python tools/validation_startup.py . --experiment validation-linux.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: startup-lifecycle-evidence
+          path: |
+            baseline.log
+            validation-linux.json
+          if-no-files-found: error
